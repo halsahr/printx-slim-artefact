@@ -23,7 +23,7 @@ jobs:
       - name: Checkout patch repo
         uses: actions/checkout@v4
 
-      - name: Clone Artefact at exact PrintX commit (da3df79e) with submodules
+      - name: Clone Artefact at exact PrintX commit (da3df79e)
         run: |
           git clone --depth 150 https://github.com/ArtefactApp/Artefact.git artefact-src
           cd artefact-src
@@ -31,32 +31,19 @@ jobs:
             git fetch --unshallow || git fetch --all
           fi
           git checkout "${ARTEFACT_COMMIT}"
-          git submodule update --init --recursive --depth 1 || git submodule update --init --recursive
-
-      - name: Inspect Artefact vendor & CI layout
-        run: |
-          cd artefact-src
-          echo "=== gitmodules ==="
-          cat .gitmodules 2>/dev/null || echo "NONE"
-          echo "=== ls engine/vendor ==="
-          ls -la engine/vendor 2>/dev/null || echo "NO engine/vendor"
-          echo "=== engine/Cargo.toml (first 60 lines) ==="
-          head -n 60 engine/Cargo.toml
-          echo "=== CI vendor/wordcraft/deckcraft refs ==="
-          grep -rnE 'wordcraft|deckcraft|vendor|submodule|clone' .github/ scripts/ tools/ 2>/dev/null | head -n 40 || true
-          if [ ! -f engine/vendor/wordcraft/crates/wordcraft-engine/Cargo.toml ]; then
-            echo "STOPPING EARLY: vendor/wordcraft missing (see output above)"
-            exit 1
-          fi
 
       - name: Apply PrintX slimming patch
         run: |
           python3 scripts/patch_artefact.py artefact-src --panic "${{ inputs.panic_mode }}"
 
-      - name: Setup Rust toolchain (from engine/rust-toolchain.toml)
+      - name: Setup Rust toolchain
         run: |
           cd artefact-src/engine
+          if [ ! -f rust-toolchain.toml ] && [ ! -f ../rust-toolchain.toml ]; then
+            rustup update stable
+          fi
           rustup show active-toolchain
+          rustc --version
           rustup target add aarch64-linux-android
 
       - name: Locate Android NDK & build libartefact.so
