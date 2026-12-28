@@ -33,6 +33,22 @@ jobs:
           git checkout "${ARTEFACT_COMMIT}"
           git submodule update --init --recursive --depth 1 || git submodule update --init --recursive
 
+      - name: Inspect Artefact vendor & CI layout
+        run: |
+          cd artefact-src
+          echo "=== gitmodules ==="
+          cat .gitmodules 2>/dev/null || echo "NONE"
+          echo "=== ls engine/vendor ==="
+          ls -la engine/vendor 2>/dev/null || echo "NO engine/vendor"
+          echo "=== engine/Cargo.toml (first 60 lines) ==="
+          head -n 60 engine/Cargo.toml
+          echo "=== CI vendor/wordcraft/deckcraft refs ==="
+          grep -rnE 'wordcraft|deckcraft|vendor|submodule|clone' .github/ scripts/ tools/ 2>/dev/null | head -n 40 || true
+          if [ ! -f engine/vendor/wordcraft/crates/wordcraft-engine/Cargo.toml ]; then
+            echo "STOPPING EARLY: vendor/wordcraft missing (see output above)"
+            exit 1
+          fi
+
       - name: Apply PrintX slimming patch
         run: |
           python3 scripts/patch_artefact.py artefact-src --panic "${{ inputs.panic_mode }}"
