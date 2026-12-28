@@ -460,12 +460,12 @@ def patch_office_rs(src_dir: Path):
         b, _ = replace_match_arm(
             body,
             r"OfficeFile::Sheets\s*\([^)]*\)",
-            'OfficeFile::Sheets(_) => Err(MobileError::Open("spreadsheets disabled in slim PrintX build".into())),',
+            'OfficeFile::Sheets(_) => return Err(MobileError::Open("spreadsheets disabled in slim PrintX build".into())),',
         )
         b, _ = replace_match_arm(
             b,
             r"OfficeFile::LegacySlides\b",
-            'OfficeFile::LegacySlides => Err(MobileError::Open("legacy .ppt disabled in slim PrintX build".into())),',
+            'OfficeFile::LegacySlides => return Err(MobileError::Open("legacy .ppt disabled in slim PrintX build".into())),',
         )
         return b
 
