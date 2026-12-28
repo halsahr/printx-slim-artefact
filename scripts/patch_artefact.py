@@ -175,18 +175,36 @@ def split_items(src: str):
     n = len(src)
     item_start = 0
     i = 0
+    pdepth = 0
+    bdepth = 0
     while i < n:
         nxt = skip_non_code(src, i)
         if nxt is not None:
             i = nxt
             continue
-        if src.startswith("#[", i) or src.startswith("#![", i):
+        if pdepth == 0 and bdepth == 0 and (src.startswith("#[", i) or src.startswith("#![", i)):
             br = src.index("[", i)
             end = find_matching(src, br, "[", "]")
             i = n if end == -1 else end + 1
             continue
         ch = src[i]
-        if ch == ";":
+        if ch == "(":
+            pdepth += 1
+            i += 1
+            continue
+        if ch == ")":
+            pdepth = max(0, pdepth - 1)
+            i += 1
+            continue
+        if ch == "[":
+            bdepth += 1
+            i += 1
+            continue
+        if ch == "]":
+            bdepth = max(0, bdepth - 1)
+            i += 1
+            continue
+        if ch == ";" and pdepth == 0 and bdepth == 0:
             items.append(src[item_start:i + 1])
             item_start = i + 1
             i += 1
@@ -195,6 +213,9 @@ def split_items(src: str):
             end = find_matching(src, i, "{", "}")
             if end == -1:
                 break
+            if pdepth > 0 or bdepth > 0:
+                i = end + 1
+                continue
             j = end + 1
             while j < n and src[j] in " \t":
                 j += 1
@@ -237,7 +258,7 @@ def stub_for_return(ret_type: str) -> str:
     rt = ret_type.strip()
     if rt == "" or rt == "()":
         return "{}"
-    if rt.startswith("Result<") or "::Result<" in rt:
+    if "<" in rt and rt.split("<", 1)[0].strip().endswith("Result"):
         return '{ Err(crate::MobileError::Command("disabled in slim PrintX build".into())) }'
     if rt.startswith("Option<"):
         return "{ None }"
@@ -544,7 +565,8 @@ def patch_stub_module(src_dir: Path, filename: str, keep_sheet_book: bool = Fals
             continue
         if is_uniffi_export(item):
             if re.match(r"impl\b", code):
-                open_b = item.find("{")
+                offset = len(item) - len(code)
+                open_b = offset + code.find("{")
                 close_b = find_matching(item, open_b, "{", "}")
                 inner_items = split_items(item[open_b + 1 : close_b])
                 new_inner = []
@@ -702,7 +724,8 @@ def patch_lib_rs(src_dir: Path):
             if re.search(r"\bMobileSession\b", code):
                 if not is_uniffi_export(item):
                     continue
-                open_b = item.find("{")
+                offset = len(item) - len(code)
+                open_b = offset + code.find("{")
                 close_b = find_matching(item, open_b, "{", "}")
                 inner_items = split_items(item[open_b + 1 : close_b])
                 new_inner = []
@@ -732,7 +755,7 @@ def patch_lib_rs(src_dir: Path):
             continue
         if re.match(r"(?:pub(?:\([^)]*\))?\s+)?(?:async\s+)?fn\s+", code):
             continue
-        if re.match(r"(?:pub(?:\([^)]*\))?\s+)?(?:const|static)\s+", code) and DROP_RE.search(item):
+        if not is_uniffi_type(item) and re.match(r"(?:pub(?:\([^)]*\))?\s+)?(?:const|static|struct|enum|type)\s+", code) and DROP_RE.search(item):
             continue
         out.append(item)
 
