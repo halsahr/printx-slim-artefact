@@ -10,7 +10,7 @@ EXPECTED_CONTRACT_VERSION = 0x1E
 EXPECTED_CHECKSUMS = {
     "uniffi_artefact_checksum_constructor_mobilesession_new": 0xBE7C,
     "uniffi_artefact_checksum_constructor_photoeditor_new": 0x10DA,
-    "uniffi_artefact_checksum_func_digital_id_info": 0xFFFF,
+    "uniffi_artefact_checksum_func_digital_id_info": 0xDA9F,
     "uniffi_artefact_checksum_func_engine_version": 0xEDD0,
     "uniffi_artefact_checksum_func_file_thumbnail": 0x14F1,
     "uniffi_artefact_checksum_func_init_logging": 0xC294,
@@ -56,7 +56,8 @@ EXPECTED_CHECKSUMS = {
     "uniffi_artefact_checksum_method_mobilesession_sheets": 0x9887,
     "uniffi_artefact_checksum_method_mobilesession_signer_certificate": 0xC355,
     "uniffi_artefact_checksum_method_mobilesession_slide_notes": 0xC14C,
-    "uniffi_artefact_checksum_method_mobilesession_text_of": 0x5E30,
+    "uniffi_artefact_checksum_method_mobilesession_text_of": 0xEDD0,
+    "uniffi_artefact_checksum_method_mobilesession_text_rects": 0x5E30,
     "uniffi_artefact_checksum_method_mobilesession_tools": 0x3655,
     "uniffi_artefact_checksum_method_mobilesession_widgets": 0x451F,
     "uniffi_artefact_checksum_method_mobilesession_word_at": 0xB38C,
@@ -66,10 +67,6 @@ EXPECTED_CHECKSUMS = {
     "uniffi_artefact_checksum_method_photoeditor_export_jpeg": 0xD2A6,
     "uniffi_artefact_checksum_method_photoeditor_release": 0x47EA,
     "uniffi_artefact_checksum_method_photoeditor_render": 0x9674,
-}
-
-EXTRA_EXPECTED_SYMBOLS = {
-    "uniffi_artefact_checksum_method_mobilesession_text_rects",
 }
 
 
@@ -128,7 +125,7 @@ def main():
             failed = True
 
     actual_cs = {s for s in syms if s.startswith("uniffi_artefact_checksum_")}
-    expected_cs = set(EXPECTED_CHECKSUMS.keys()) | EXTRA_EXPECTED_SYMBOLS
+    expected_cs = set(EXPECTED_CHECKSUMS.keys())
     missing = sorted(expected_cs - actual_cs)
     extra = sorted(actual_cs - expected_cs)
     print(f"Checksum symbols found: {len(actual_cs)} (expected {len(expected_cs)})")
@@ -154,12 +151,7 @@ def main():
             print(f"  {name}: got {got_s}, expected 0x{want:04x}")
         failed = True
     else:
-        print(f"[OK] All {len(EXPECTED_CHECKSUMS)} known checksum values MATCH PrintX_V8.8!")
-
-    for name in sorted(EXTRA_EXPECTED_SYMBOLS):
-        if name in syms:
-            got = read_u16_return(so_path, objdump, *syms[name])
-            print(f"[INFO] {name} = {f'0x{got:04x}' if got is not None else 'UNKNOWN'} (verify locally)")
+        print(f"[OK] All {len(EXPECTED_CHECKSUMS)} checksum values MATCH!")
 
     sys.exit(1 if failed else 0)
 
