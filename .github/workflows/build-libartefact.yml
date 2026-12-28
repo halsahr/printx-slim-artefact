@@ -1,0 +1,96 @@
+name: Build Slim libartefact.so (PrintX arm64-v8a)
+
+on:
+  workflow_dispatch:
+    inputs:
+      panic_mode:
+        description: "Rust panic strategy (abort = smaller, unwind = safer on corrupt files)"
+        required: true
+        default: "abort"
+        type: choice
+        options:
+          - abort
+          - unwind
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      ARTEFACT_COMMIT: "da3df79e"
+      MIN_SDK: "21"
+
+    steps:
+      - name: Checkout patch repo
+        uses: actions/checkout@v4
+
+      - name: Clone Artefact at exact PrintX commit (da3df79e) with submodules
+        run: |
+          git clone --depth 150 https://github.com/ArtefactApp/Artefact.git artefact-src
+          cd artefact-src
+          if ! git cat-file -e "${ARTEFACT_COMMIT}^{commit}" 2>/dev/null; then
+            git fetch --unshallow || git fetch --all
+          fi
+          git checkout "${ARTEFACT_COMMIT}"
+          git submodule update --init --recursive --depth 1 || git submodule update --init --recursive
+
+      - name: Apply PrintX slimming patch
+        run: |
+          python3 scripts/patch_artefact.py artefact-src --panic "${{ inputs.panic_mode }}"
+
+      - name: Setup Rust toolchain (from engine/rust-toolchain.toml)
+        run: |
+          cd artefact-src/engine
+          rustup show active-toolchain
+          rustup target add aarch64-linux-android
+
+      - name: Locate Android NDK & build libartefact.so
+        run: |
+          NDK="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_HOME:-}}"
+          if [ -z "$NDK" ] || [ ! -d "$NDK" ]; then
+            NDK="$(ls -d /usr/local/lib/android/sdk/ndk/* | sort -V | tail -n1)"
+          fi
+          echo "Using NDK: $NDK"
+          TOOLCHAIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
+
+          export CC_aarch64_linux_android="$TOOLCHAIN/aarch64-linux-android${MIN_SDK}-clang"
+          export CXX_aarch64_linux_android="$TOOLCHAIN/aarch64-linux-android${MIN_SDK}-clang++"
+          export AR_aarch64_linux_android="$TOOLCHAIN/llvm-ar"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$CC_aarch64_linux_android"
+          export RUSTFLAGS="-C link-arg=-Wl,--gc-sections -C link-arg=-Wl,--icf=all -C link-arg=-Wl,-z,max-page-size=16384"
+
+          cd artefact-src/engine
+          cargo build --release --target aarch64-linux-android -p artefact-mobile --lib
+
+          mkdir -p "$GITHUB_WORKSPACE/out/arm64-v8a"
+          cp target/aarch64-linux-android/release/libartefact.so "$GITHUB_WORKSPACE/out/arm64-v8a/libartefact.so"
+
+      - name: Verify ELF, 16KB alignment, DT_NEEDED & 59 UniFFI Checksums
+        run: |
+          NDK="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_HOME:-}}"
+          [ -d "$NDK" ] || NDK="$(ls -d /usr/local/lib/android/sdk/ndk/* | sort -V | tail -n1)"
+          OBJDUMP="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-objdump"
+          SO="$GITHUB_WORKSPACE/out/arm64-v8a/libartefact.so"
+
+          echo "=== Size ==="
+          ls -lh "$SO"
+          gzip -9 -c "$SO" | wc -c | awk '{printf "Estimated APK compressed size (DEFLATE-9): %.2f MB\n", $1/1048576}'
+
+          echo "=== DT_NEEDED ==="
+          readelf -d "$SO" | grep -E 'NEEDED|SONAME'
+          if readelf -d "$SO" | grep -q 'libc++_shared'; then
+            echo "ERROR: Unexpected libc++_shared.so dependency!"
+            exit 1
+          fi
+
+          echo "=== LOAD Alignment (Android 15 16KB check) ==="
+          readelf -lW "$SO" | grep 'LOAD'
+
+          echo "=== UniFFI 59 Checksums & Contract Version Verification ==="
+          python3 scripts/verify_uniffi.py "$SO" "$OBJDUMP"
+
+      - name: Upload libartefact.so artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: libartefact-arm64-v8a-${{ inputs.panic_mode }}
+          path: out/arm64-v8a/libartefact.so
+          retention-days: 14
